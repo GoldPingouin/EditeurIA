@@ -89,6 +89,33 @@ def detecter(path, code):
     return next((n for n, v in LANGAGES.items() if ext in v[0].split()), "Texte")
 
 
+# outil manquant : identifiant winget (Windows)
+OUTILS = {"gcc": "BrechtSanders.WinLibs.POSIX.UCRT", "g++": "BrechtSanders.WinLibs.POSIX.UCRT",
+          "node": "OpenJS.NodeJS.LTS", "java": "EclipseAdoptium.Temurin.25.JDK", "go": "GoLang.Go",
+          "dotnet": "Microsoft.DotNet.SDK.10", "rustc": "Rustlang.Rustup", "php": "PHP.PHP.8.4",
+          "ruby": "RubyInstallerTeam.Ruby.3.4", "lua": "DEVCOM.Lua"}
+
+
+def actualiser_path():
+    """Prend en compte les outils installés depuis l'ouverture de l'éditeur."""
+    if os.name != "nt":
+        return
+    import winreg
+    chemins = os.environ.get("PATH", "").split(os.pathsep)
+    for racine, cle in [(winreg.HKEY_LOCAL_MACHINE,
+                         r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"),
+                        (winreg.HKEY_CURRENT_USER, "Environment")]:
+        try:
+            with winreg.OpenKey(racine, cle) as k:
+                valeur = winreg.QueryValueEx(k, "Path")[0]
+        except OSError:
+            continue
+        for c in os.path.expandvars(valeur).split(os.pathsep):
+            if c and c not in chemins:
+                chemins.append(c)
+    os.environ["PATH"] = os.pathsep.join(chemins)
+
+
 def lire_texte(data):
     if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
         return data.decode("utf-16", "replace")
@@ -425,6 +452,7 @@ class App(tk.Tk):
             "Rust": [["rustc", p, "-o", exe], [exe]],
             "Java": [["java", p]],
             "Go": [["go", "run", p]],
+            "C#": [["dotnet", "run", "--file", p]],
             "JavaScript": [["node", p]],
             "TypeScript": [["node", p]],
             "PHP": [["php", p]],
@@ -467,6 +495,26 @@ class App(tk.Tk):
         self.actif = True
         threading.Thread(target=travail, daemon=True).start()
 
+    def outil_pret(self, lang, outil):
+        """Propose d'installer ce qui manque. Renvoie False si F5 doit attendre."""
+        actualiser_path()
+        if lang.startswith("Micro"):
+            if subprocess.run([PYTHON, "-c", "import mpremote"], capture_output=True,
+                              creationflags=SANS_FENETRE).returncode == 0:
+                return True
+            nom, cmd = "mpremote", [PYTHON, "-m", "pip", "install", "mpremote"]
+        elif shutil.which(outil) or os.name != "nt" or outil not in OUTILS:
+            return True
+        else:
+            nom = outil
+            cmd = ["winget", "install", "-e", "--id", OUTILS[outil],
+                   "--accept-source-agreements", "--accept-package-agreements"]
+        if messagebox.askyesno("Outil manquant", f"Installer {nom} (connexion internet) ?"):
+            self.pico = False
+            self.lancer([cmd], None)
+            self.log(self.console, "Installation en cours. Quand elle est terminée, refais F5.\n")
+        return False
+
     def executer(self):
         if self.occupe or self.actif:
             return
@@ -504,6 +552,10 @@ class App(tk.Tk):
         cmds = self.commandes(lang, cible)
         if not cmds:
             self.log(self.console, f"Pas d'exécution prévue pour {lang}.\n")
+            if temporaire:
+                os.remove(temporaire)
+            return
+        if not self.outil_pret(lang, cmds[0][0]):
             if temporaire:
                 os.remove(temporaire)
             return
