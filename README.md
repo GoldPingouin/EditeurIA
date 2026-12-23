@@ -1,18 +1,14 @@
-# AI Editor
+# Éditeur IA
 
-A lightweight code editor for Windows with a local AI assistant powered by Ollama. No account, no subscription: the AI runs on your own PC.
+Éditeur de code pour Windows avec IA locale (Ollama) : Python, MicroPython, C/C++, HTML, C# et d'autres.
 
-## Features
-- AI writes, edits and fixes code directly in the editor
-- Ask questions about your code and get explanations
-- Attach files (.zip, .dll, .obj, source code) and images
-- Syntax highlighting for many languages
-- Run scripts without saving them first
-- Run MicroPython on a Raspberry Pi Pico and install it as main.py
-- Personal profile to adapt the AI to your needs
-- Four model levels to match your hardware
+## Installation
+Télécharge `EditeurIA-Setup.exe` dans les **Releases**, lance-le et choisis le niveau adapté à ton PC.
+Ollama, Python (si absent) et les modèles sont téléchargés pendant l'installation.
 
-## Requirements
-Windows 10 or 11. An internet connection is needed during installation to download Ollama and the AI models. Some languages require their own compiler or runtime.
-
-Note: the interface is currently in French.
+| Niveau | PC conseillé | Modèle |
+|---|---|---|
+| Petit | i3/Ryzen 3, 8 Go RAM | qwen2.5-coder:1.5b |
+| Moyen | i5/Ryzen 5, 8 Go RAM | qwen2.5-coder:3b |
+| Bien | i7/Ryzen 7, 16 Go RAM, 2 Go VRAM | qwen2.5-coder:7b |
+| Grand | i7/Ryzen 7, 16 Go RAM, 6-8 Go VRAM | qwen2.5-coder:7b + qwen3-vl:4b |
