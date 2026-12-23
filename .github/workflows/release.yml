@@ -4,26 +4,58 @@ on:
     tags: ["v*"]
 permissions:
   contents: write
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
 jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: gh release view "$GITHUB_REF_NAME" || gh release create "$GITHUB_REF_NAME" --generate-notes
+
   windows:
+    needs: release
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
-        with:
-          python-version: "3.13"
+        with: {python-version: "3.13"}
       - run: pip install pyinstaller
       - run: pyinstaller --onefile --noconsole --name EditeurIA --icon icone.ico --add-data "icone.ico;." editeur_ia.py
       - run: choco install innosetup -y
       - shell: pwsh
         run: |
           $iscc = (Get-ChildItem "C:\Program Files*\Inno Setup*\ISCC.exe" | Select-Object -First 1).FullName
-          $v = $env:GITHUB_REF_NAME.TrimStart("v")
-          & $iscc "/DVersion=$v" setup.iss
-      - shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release view $env:GITHUB_REF_NAME *> $null
-          if ($LASTEXITCODE) { gh release create $env:GITHUB_REF_NAME --generate-notes }
+          & $iscc "/DVersion=$($env:GITHUB_REF_NAME.TrimStart('v'))" setup.iss
           gh release upload $env:GITHUB_REF_NAME Output/EditeurIA-Setup.exe --clobber
+
+  linux:
+    needs: release
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.13"}
+      - run: pip install pyinstaller
+      - run: pyinstaller --onefile --name EditeurIA editeur_ia.py
+      - run: |
+          cp installer.sh icone.png dist/
+          chmod +x dist/EditeurIA dist/installer.sh
+          tar -czf EditeurIA-Linux.tar.gz -C dist EditeurIA installer.sh icone.png
+          gh release upload "$GITHUB_REF_NAME" EditeurIA-Linux.tar.gz --clobber
+
+  macos:
+    needs: release
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.13"}
+      - run: pip install pyinstaller pillow
+      - run: pyinstaller --windowed --name EditeurIA --icon icone.ico editeur_ia.py
+      - run: |
+          mkdir paquet
+          cp -R dist/EditeurIA.app installer.sh paquet/
+          chmod +x paquet/installer.sh
+          ditto -c -k paquet EditeurIA-macOS.zip
+          gh release upload "$GITHUB_REF_NAME" EditeurIA-macOS.zip --clobber
