@@ -1,0 +1,29 @@
+name: Construire et publier
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: pip install pyinstaller
+      - run: pyinstaller --onefile --noconsole --name EditeurIA --icon icone.ico --add-data "icone.ico;." editeur_ia.py
+      - run: choco install innosetup -y
+      - shell: pwsh
+        run: |
+          $iscc = (Get-ChildItem "C:\Program Files*\Inno Setup*\ISCC.exe" | Select-Object -First 1).FullName
+          $v = $env:GITHUB_REF_NAME.TrimStart("v")
+          & $iscc "/DVersion=$v" setup.iss
+      - shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view $env:GITHUB_REF_NAME *> $null
+          if ($LASTEXITCODE) { gh release create $env:GITHUB_REF_NAME --generate-notes }
+          gh release upload $env:GITHUB_REF_NAME Output/EditeurIA-Setup.exe --clobber
