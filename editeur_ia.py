@@ -13,10 +13,24 @@ def trouver_python():
     # dans un .exe, sys.executable est l'éditeur lui-même : il faut le Python du PC
     if not getattr(sys, "frozen", False):
         return sys.executable
+    if os.name != "nt":
+        return shutil.which("python3") or "python3"
     p = shutil.which("python")
     if p and "WindowsApps" not in p:
         return p
     return shutil.which("py") or "python"
+
+
+if os.name != "nt" and getattr(sys, "frozen", False):
+    # ne pas transmettre les bibliothèques de l'exécutable aux programmes lancés
+    ancien = os.environ.pop("LD_LIBRARY_PATH_ORIG", None)
+    os.environ.pop("LD_LIBRARY_PATH", None)
+    if ancien:
+        os.environ["LD_LIBRARY_PATH"] = ancien
+    os.environ.pop("TCL_LIBRARY", None)
+    os.environ.pop("TK_LIBRARY", None)
+if sys.platform == "darwin":   # une application Mac a un PATH très réduit
+    os.environ["PATH"] = "/opt/homebrew/bin:/usr/local/bin:" + os.environ.get("PATH", "")
 
 
 PYTHON = trouver_python()
@@ -563,11 +577,20 @@ class App(tk.Tk):
                   "$i=[System.Windows.Forms.Clipboard]::GetImage();"
                   "if($i){$i.Save($env:CAPTURE)}else{exit 1}")
         try:
-            subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", script], check=True,
-                           env={**os.environ, "CAPTURE": chemin}, timeout=20,
-                           creationflags=SANS_FENETRE)
+            if os.name == "nt":
+                subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", script], check=True,
+                               env={**os.environ, "CAPTURE": chemin}, timeout=20,
+                               creationflags=SANS_FENETRE)
+            elif sys.platform == "darwin":
+                subprocess.run(["pngpaste", chemin], check=True, timeout=20)
+            else:
+                outil = (["wl-paste", "--type", "image/png"] if os.environ.get("WAYLAND_DISPLAY")
+                         else ["xclip", "-selection", "clipboard", "-t", "image/png", "-o"])
+                image = subprocess.run(outil, check=True, capture_output=True, timeout=20).stdout
+                Path(chemin).write_bytes(image)
         except (OSError, subprocess.SubprocessError):
-            self.log(self.chat, "Pas d'image dans le presse-papiers (Win+Maj+S pour capturer).\n")
+            self.log(self.chat, "Capture impossible : aucune image copiée, ou outil absent "
+                                "(Linux : xclip ou wl-clipboard ; Mac : pngpaste).\n")
             return
         self.ajouter_image(chemin, f"capture {len(self.images) + 1}")
         os.remove(chemin)
