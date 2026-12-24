@@ -1,5 +1,5 @@
 """Éditeur de code avec IA locale (Ollama). Aucune bibliothèque à installer."""
-import base64, builtins, json, keyword, os, queue, re, shutil, subprocess, sys, tempfile, threading, webbrowser, zipfile
+import base64, builtins, codecs, json, keyword, os, queue, re, shutil, subprocess, sys, tempfile, threading, webbrowser, zipfile
 from pathlib import Path
 import tkinter as tk
 import urllib.request
@@ -322,9 +322,17 @@ class App(tk.Tk):
         princ.add(gauche, weight=3)
         princ.add(ia, weight=1)
         self.tabs = ttk.Notebook(gauche)
-        self.console = zone(gauche, height=10)
+        bas = ttk.Frame(gauche)
+        saisie = ttk.Frame(bas)
+        saisie.pack(side="bottom", fill="x")
+        ttk.Label(saisie, text="Ta réponse (puis Entrée) :").pack(side="left", padx=4)
+        self.saisie = ttk.Entry(saisie)
+        self.saisie.pack(side="left", fill="x", expand=True)
+        self.saisie.bind("<Return>", self.envoyer)
+        self.console = zone(bas, height=10)
+        self.console.pack(fill="both", expand=True)
         gauche.add(self.tabs, weight=4)
-        gauche.add(self.console, weight=1)
+        gauche.add(bas, weight=1)
         self.tabs.bind("<<NotebookTabChanged>>", lambda e: self.choix.set(self.onglet().lang))
 
         ttk.Label(ia, text="Modèle IA local").pack(anchor="w")
@@ -474,11 +482,18 @@ class App(tk.Tk):
                     if self.arret:
                         break
                     self.proc = subprocess.Popen(
-                        cmd, cwd=dossier, creationflags=SANS_FENETRE, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                        cmd, cwd=dossier, creationflags=SANS_FENETRE, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                         stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
-                        env={**os.environ, "PYTHONIOENCODING": "utf-8"})
-                    for ligne in self.proc.stdout:
-                        self.q.put(("console", ligne))
+                        env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"})
+                    # lecture par morceaux : la question d'un input() n'a pas de fin de ligne
+                    decodeur = codecs.getincrementaldecoder("utf-8")("replace")
+                    while True:
+                        morceau = os.read(self.proc.stdout.fileno(), 4096)
+                        texte = decodeur.decode(morceau, final=not morceau)
+                        if texte:
+                            self.q.put(("console", texte.replace("\r", "")))
+                        if not morceau:
+                            break
                     code = self.proc.wait()
                     if code:
                         break
@@ -494,6 +509,19 @@ class App(tk.Tk):
                 self.actif = False
         self.actif = True
         threading.Thread(target=travail, daemon=True).start()
+
+    def envoyer(self, evenement=None):
+        """Envoie la ligne tapée au programme en cours (pour input())."""
+        if not (self.actif and self.proc and self.proc.poll() is None):
+            return
+        texte = self.saisie.get() + "\n"
+        try:
+            self.proc.stdin.write(texte)
+            self.proc.stdin.flush()
+        except (OSError, ValueError):
+            return
+        self.log(self.console, texte)
+        self.saisie.delete(0, "end")
 
     def outil_pret(self, lang, outil):
         """Propose d'installer ce qui manque. Renvoie False si F5 doit attendre."""
